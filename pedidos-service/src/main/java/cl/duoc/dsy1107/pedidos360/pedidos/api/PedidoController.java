@@ -3,17 +3,23 @@ package cl.duoc.dsy1107.pedidos360.pedidos.api;
 import cl.duoc.dsy1107.pedidos360.dominio.auditoria.AuditTimelineConsumer;
 import cl.duoc.dsy1107.pedidos360.mensajeria.evento.PedidoEvento;
 import cl.duoc.dsy1107.pedidos360.mensajeria.evento.PedidoEventoDTO;
+import cl.duoc.dsy1107.pedidos360.pedidos.api.dto.ActualizarPedidoRequest;
 import cl.duoc.dsy1107.pedidos360.pedidos.api.dto.CrearPedidoRequest;
 import cl.duoc.dsy1107.pedidos360.pedidos.api.dto.PedidoSolicitud;
+import cl.duoc.dsy1107.pedidos360.pedidos.persistencia.PedidoEntity;
 import cl.duoc.dsy1107.pedidos360.pedidos.service.PedidoService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -39,6 +45,37 @@ public class PedidoController {
     public PedidoController(PedidoService pedidoService, AuditTimelineConsumer auditTimelineConsumer) {
         this.pedidoService = pedidoService;
         this.auditTimelineConsumer = auditTimelineConsumer;
+    }
+
+    /** Lista pedidos persistidos. Si hay JWT filtra por el usuario autenticado salvo ?todos=true. */
+    @GetMapping("/pedidos")
+    public ResponseEntity<List<PedidoEntity>> listarPedidos(
+            @RequestParam(name = "todos", defaultValue = "false") boolean todos,
+            @AuthenticationPrincipal Jwt jwt) {
+        String usuario = jwt != null ? PedidoService.resolverUsuario(jwt) : null;
+        boolean devolverTodos = todos || jwt == null;
+        return ResponseEntity.ok(pedidoService.listarPedidos(usuario, devolverTodos));
+    }
+
+    /** Detalle de un pedido persistido por idPedido (ej. PED-1234). */
+    @GetMapping("/pedidos/{idPedido}")
+    public ResponseEntity<PedidoEntity> obtenerPedido(@PathVariable String idPedido) {
+        return ResponseEntity.ok(pedidoService.obtenerPorIdPedido(idPedido));
+    }
+
+    /** Actualiza cantidad y/o estado de un pedido existente. */
+    @PutMapping("/pedidos/{idPedido}")
+    public ResponseEntity<PedidoEntity> actualizarPedido(
+            @PathVariable String idPedido,
+            @Valid @RequestBody ActualizarPedidoRequest request) {
+        return ResponseEntity.ok(pedidoService.actualizarPedido(idPedido, request));
+    }
+
+    /** Elimina un pedido existente de la base de datos. */
+    @DeleteMapping("/pedidos/{idPedido}")
+    public ResponseEntity<Void> eliminarPedido(@PathVariable String idPedido) {
+        pedidoService.eliminarPedido(idPedido);
+        return ResponseEntity.noContent().build();
     }
 
     /**

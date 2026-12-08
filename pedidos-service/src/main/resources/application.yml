@@ -40,6 +40,25 @@ spring:
         spring.json.value.default.type: cl.duoc.dsy1107.pedidos360.mensajeria.evento.PedidoEventoDTO
     listener:
       missing-topics-fatal: false
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${OIDC_ISSUER_URI:}
+  datasource:
+    url: ${DB_URL:jdbc:h2:mem:pedidos360;DB_CLOSE_DELAY=-1}
+    username: ${DB_USERNAME:sa}
+    password: ${DB_PASSWORD:}
+  jpa:
+    hibernate:
+      ddl-auto: ${DB_DDL_AUTO:update}
+    open-in-view: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
 
 # =====================================================================
 # Topología de mensajería centralizada.
@@ -112,3 +131,21 @@ pedidos360:
       orders-events: ${KAFKA_TOPIC_ORDERS_EVENTS:orders.events}
       audit-timeline: ${KAFKA_TOPIC_AUDIT_TIMELINE:audit.timeline}
       orders-events-dlt: ${KAFKA_TOPIC_ORDERS_EVENTS_DLT:orders.events.DLT}
+
+  # =====================================================================
+  # Seguridad OAuth 2.0 / OIDC (Resource Server JWT) y CORS
+  # =====================================================================
+  security:
+    enabled: ${SECURITY_ENABLED:false}
+    cors:
+      allowed-origins: ${CORS_ALLOWED_ORIGINS:*}
+    oidc:
+      issuer-uri: ${OIDC_ISSUER_URI:}
+      audience: ${OIDC_AUDIENCE:}
+      authority: ${OIDC_AUTHORITY:}
+      client-id: ${OIDC_CLIENT_ID:}
+      scope: ${OIDC_SCOPE:openid profile email}
+      redirect-uri: ${OIDC_REDIRECT_URI:}
+      post-logout-redirect-uri: ${OIDC_POST_LOGOUT_REDIRECT_URI:}
+      logout-url: ${OIDC_LOGOUT_URL:}
+      api-base-url: ${API_BASE_URL:}

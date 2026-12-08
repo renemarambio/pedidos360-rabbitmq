@@ -1,30 +1,41 @@
 package cl.duoc.dsy1107.pedidos360.pedidos;
 
+import cl.duoc.dsy1107.pedidos360.config.SecurityConfig;
+import cl.duoc.dsy1107.pedidos360.dominio.auditoria.AuditTimelineConsumer;
 import cl.duoc.dsy1107.pedidos360.mensajeria.evento.PedidoEvento;
 import cl.duoc.dsy1107.pedidos360.pedidos.api.PedidoController;
+import cl.duoc.dsy1107.pedidos360.pedidos.persistencia.PedidoEntity;
+import cl.duoc.dsy1107.pedidos360.pedidos.service.PedidoNoEncontradoException;
 import cl.duoc.dsy1107.pedidos360.pedidos.service.PedidoService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import cl.duoc.dsy1107.pedidos360.dominio.auditoria.AuditTimelineConsumer;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Pruebas de la API de pedidos y sus validaciones (sin RabbitMQ). */
 @WebMvcTest(PedidoController.class)
+@Import(SecurityConfig.class)
 class PedidoControllerTest {
 
     @Autowired
@@ -64,6 +75,71 @@ class PedidoControllerTest {
     }
 
     @Test
+    void listarPedidos_responde200() throws Exception {
+        PedidoEntity p = crearEntidadEjemplo("PED-1111", "CREADO", 1);
+        when(pedidoService.listarPedidos(null, true)).thenReturn(List.of(p));
+
+        mockMvc.perform(get("/api/pedidos"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].idPedido").value("PED-1111"))
+                .andExpect(jsonPath("$[0].estado").value("CREADO"));
+    }
+
+    @Test
+    void obtenerPedidoPorId_responde200Y404SiNoExiste() throws Exception {
+        PedidoEntity p = crearEntidadEjemplo("PED-2222", "ENTREGADO", 2);
+        when(pedidoService.obtenerPorIdPedido("PED-2222")).thenReturn(p);
+        when(pedidoService.obtenerPorIdPedido("PED-9999"))
+                .thenThrow(new PedidoNoEncontradoException("PED-9999"));
+
+        mockMvc.perform(get("/api/pedidos/PED-2222"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idPedido").value("PED-2222"))
+                .andExpect(jsonPath("$.estado").value("ENTREGADO"));
+
+        mockMvc.perform(get("/api/pedidos/PED-9999"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.mensaje").exists());
+    }
+
+    @Test
+    void actualizarPedido_responde200Y400ConDatosInvalidos() throws Exception {
+        PedidoEntity actualizado = crearEntidadEjemplo("PED-3333", "EN_PREPARACION", 3);
+        when(pedidoService.actualizarPedido(eq("PED-3333"), any())).thenReturn(actualizado);
+
+        mockMvc.perform(put("/api/pedidos/PED-3333")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"cantidad":3,"estado":"EN_PREPARACION"}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idPedido").value("PED-3333"))
+                .andExpect(jsonPath("$.cantidad").value(3))
+                .andExpect(jsonPath("$.estado").value("EN_PREPARACION"));
+
+        mockMvc.perform(put("/api/pedidos/PED-3333")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"cantidad":0}"""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errores.cantidad").exists());
+    }
+
+    @Test
+    void eliminarPedido_responde204Y404SiNoExiste() throws Exception {
+        doNothing().when(pedidoService).eliminarPedido("PED-4444");
+        doThrow(new PedidoNoEncontradoException("PED-0000"))
+                .when(pedidoService).eliminarPedido("PED-0000");
+
+        mockMvc.perform(delete("/api/pedidos/PED-4444"))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(delete("/api/pedidos/PED-0000"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+    }
+
+    @Test
     void obtenerTimeline_responde200ConHistorial() throws Exception {
         when(auditTimelineConsumer.obtenerTimelinePedido(5521L)).thenReturn(Map.of(
                 "pedidoId", 5521L,
@@ -98,5 +174,19 @@ class PedidoControllerTest {
                 .andExpect(jsonPath("$.consumerGroups[1]").value("pedidos360-metricas-group"))
                 .andExpect(jsonPath("$.consumerGroups[2]").value("pedidos360-timeline-group"))
                 .andExpect(jsonPath("$.consumerGroups[3]").value("pedidos360-audit-group-dlt"));
+    }
+
+    private static PedidoEntity crearEntidadEjemplo(String idPedido, String estado, int cantidad) {
+        PedidoEntity entity = new PedidoEntity();
+        entity.setId(1L);
+        entity.setIdPedido(idPedido);
+        entity.setProductoId("PROD-101");
+        entity.setNombreProducto("Burger Gourmet 360");
+        entity.setCantidad(cantidad);
+        entity.setPrecioUnitario(BigDecimal.valueOf(12990));
+        entity.setTotal(BigDecimal.valueOf(12990L * cantidad));
+        entity.setEstado(estado);
+        entity.setUsuario("anonimo");
+        return entity;
     }
 }

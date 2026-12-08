@@ -370,14 +370,20 @@
             <a class="nav-link active fw-medium" href="#catalogo"><i class="bi bi-grid me-1"></i> Catálogo</a>
           </li>
           <li class="nav-item">
+            <a class="nav-link fw-medium" href="#mis-pedidos"><i class="bi bi-database-check me-1"></i> Mis pedidos</a>
+          </li>
+          <li class="nav-item">
             <a class="nav-link fw-medium" href="#dashboard"><i class="bi bi-speedometer2 me-1"></i> Dashboard</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link fw-medium" href="#jwt-inspector"><i class="bi bi-shield-lock me-1"></i> Token JWT</a>
           </li>
           <li class="nav-item">
             <a class="nav-link fw-medium" href="#topologia"><i class="bi bi-diagram-3 me-1"></i> Arquitectura</a>
           </li>
         </ul>
 
-        <!-- Indicador de Estado Backend & RabbitMQ -->
+        <!-- Indicador de Estado Backend & Controles OIDC -->
         <div class="d-flex align-items-center gap-2 flex-wrap">
           <div id="statusPill" class="status-pill" title="Comprobación de enlace Spring Boot y Clúster RabbitMQ">
             <span class="status-dot"></span>
@@ -387,10 +393,45 @@
           <button id="btnVerificarConexion" class="btn btn-outline-light btn-sm rounded-pill px-3" onclick="verificarConexion()" title="Actualizar estado del backend">
             <i class="bi bi-arrow-repeat me-1"></i> Reintentar
           </button>
+
+          <!-- Controles de Sesión OAuth 2.0 / OIDC -->
+          <div id="authControls" class="d-flex align-items-center gap-2">
+            <span id="authModeBadge" class="badge bg-secondary-subtle text-light border border-secondary px-2 py-1 d-none" style="font-size: 0.74rem;">
+              Modo Local (Sin Auth)
+            </span>
+            <button id="btnIniciarSesion" class="btn btn-warning btn-sm rounded-pill px-3 fw-semibold d-none" onclick="iniciarSesion()">
+              <i class="bi bi-box-arrow-in-right me-1"></i> Iniciar sesión
+            </button>
+            <div id="authUserContainer" class="d-none d-flex align-items-center gap-2">
+              <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1 d-inline-flex align-items-center gap-1" style="font-size: 0.78rem;">
+                <i class="bi bi-person-circle"></i>
+                <span id="authUserDisplay">Usuario</span>
+              </span>
+              <button id="btnCerrarSesion" class="btn btn-outline-warning btn-sm rounded-pill px-3" onclick="cerrarSesion()">
+                <i class="bi bi-box-arrow-right me-1"></i> Cerrar sesión
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
   </nav>
+
+  <!-- Banner de Sesión Expirada / 401 -->
+  <div id="authExpiredBanner" class="alert alert-warning border-warning mb-0 rounded-0 d-none" role="alert">
+    <div class="container-fluid px-lg-4 d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div class="d-flex align-items-center gap-2">
+        <i class="bi bi-exclamation-triangle-fill fs-5 text-warning-emphasis"></i>
+        <span><strong>Sesión expirada o no iniciada:</strong> El backend rechazó la petición (HTTP 401). Inicia sesión para continuar.</span>
+      </div>
+      <div class="d-flex align-items-center gap-2">
+        <button type="button" class="btn btn-warning btn-sm fw-semibold rounded-pill px-3" onclick="iniciarSesion()">
+          <i class="bi bi-box-arrow-in-right me-1"></i> Iniciar sesión
+        </button>
+        <button type="button" class="btn-close" aria-label="Cerrar aviso" onclick="ocultarBanner401()"></button>
+      </div>
+    </div>
+  </div>
 
   <!-- ========================================================================= -->
   <!-- HERO BANNER / ARQUITECTURA AMQP                                           -->
@@ -600,6 +641,136 @@
       </div>
     </section>
 
+    <!-- ========================================================================= -->
+    <!-- MIS PEDIDOS (PERSISTENCIA EN BASE DE DATOS CLOUD)                         -->
+    <!-- ========================================================================= -->
+    <section id="mis-pedidos" class="dashboard-panel p-4 mb-5">
+      <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center pb-3 border-bottom mb-4 gap-3">
+        <div>
+          <div class="d-flex align-items-center gap-2">
+            <div class="p-2 rounded-3 bg-success-subtle text-success">
+              <i class="bi bi-database-check fs-4"></i>
+            </div>
+            <div>
+              <h3 class="fw-bold mb-0">Mis pedidos</h3>
+              <p class="text-muted small mb-0">Pedidos persistidos en base de datos relacional (<code>GET /api/pedidos</code>)</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="d-flex align-items-center gap-3 flex-wrap">
+          <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" id="chkVerTodosPedidos" onchange="cargarMisPedidos()">
+            <label class="form-check-label small text-muted" for="chkVerTodosPedidos">Ver todos (<code>?todos=true</code>)</label>
+          </div>
+          <button class="btn btn-outline-primary btn-sm rounded-pill px-3" onclick="cargarMisPedidos()">
+            <i class="bi bi-arrow-clockwise me-1"></i> Refrescar
+          </button>
+        </div>
+      </div>
+
+      <div class="table-responsive rounded-3 border">
+        <table class="table table-hover align-middle mb-0" id="tablaMisPedidos">
+          <thead class="table-light text-uppercase small text-muted font-mono" style="font-size: 0.78rem;">
+            <tr>
+              <th scope="col" class="py-3 ps-3">ID Pedido</th>
+              <th scope="col" class="py-3">Producto</th>
+              <th scope="col" class="py-3 text-center">Cant.</th>
+              <th scope="col" class="py-3 text-end">Total</th>
+              <th scope="col" class="py-3 text-center">Estado</th>
+              <th scope="col" class="py-3">Usuario</th>
+              <th scope="col" class="py-3 text-center">Creado</th>
+              <th scope="col" class="py-3 text-center pe-3">Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyMisPedidos">
+            <tr>
+              <td colspan="8" class="text-center py-4 text-muted">
+                <i class="bi bi-hourglass-split me-1"></i> Cargando pedidos desde la base de datos...
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ========================================================================= -->
+    <!-- TARJETA COLAPSABLE: INSPECTOR DE TOKEN JWT & PRUEBAS DE SEGURIDAD         -->
+    <!-- ========================================================================= -->
+    <section id="jwt-inspector" class="dashboard-panel p-4 mb-5">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div class="d-flex align-items-center gap-2">
+          <div class="p-2 rounded-3 bg-warning-subtle text-warning-emphasis">
+            <i class="bi bi-shield-lock-fill fs-4"></i>
+          </div>
+          <div>
+            <h4 class="fw-bold mb-0">Token JWT</h4>
+            <p class="text-muted small mb-0">Inspección de claims OIDC y verificación de autorización en el backend</p>
+          </div>
+        </div>
+
+        <div class="d-flex align-items-center gap-2">
+          <span id="jwtEstadoBadge" class="badge bg-secondary">Sin sesión</span>
+          <button class="btn btn-outline-dark btn-sm rounded-pill px-3" type="button" data-bs-toggle="collapse" data-bs-target="#collapseJwtCard" aria-expanded="false" aria-controls="collapseJwtCard">
+            <i class="bi bi-chevron-down me-1"></i> Mostrar / Ocultar
+          </button>
+        </div>
+      </div>
+
+      <div class="collapse mt-3" id="collapseJwtCard">
+        <hr class="mt-1 mb-3">
+        <div class="row g-3 mb-3">
+          <div class="col-md-6">
+            <div class="p-3 rounded-3 bg-light border h-100">
+              <h6 class="fw-bold small text-muted text-uppercase mb-2">Claims decodificados del Access Token</h6>
+              <dl class="row small mb-0 font-mono">
+                <dt class="col-sm-4 text-muted">sub</dt>
+                <dd class="col-sm-8 text-break" id="jwtClaimSub">-</dd>
+                <dt class="col-sm-4 text-muted">email</dt>
+                <dd class="col-sm-8 text-break" id="jwtClaimEmail">-</dd>
+                <dt class="col-sm-4 text-muted">iss</dt>
+                <dd class="col-sm-8 text-break" id="jwtClaimIss">-</dd>
+                <dt class="col-sm-4 text-muted">aud / client_id</dt>
+                <dd class="col-sm-8 text-break" id="jwtClaimAud">-</dd>
+                <dt class="col-sm-4 text-muted">exp (local)</dt>
+                <dd class="col-sm-8 mb-0" id="jwtClaimExp">-</dd>
+              </dl>
+            </div>
+          </div>
+
+          <div class="col-md-6">
+            <div class="p-3 rounded-3 bg-light border h-100 d-flex flex-column justify-content-between gap-2">
+              <div>
+                <h6 class="fw-bold small text-muted text-uppercase mb-2">Pruebas en vivo contra el Resource Server</h6>
+                <p class="small text-muted mb-2">
+                  Verifica que el backend valida el token en <code>GET /api/me</code> y rechaza con <code>401</code> las peticiones sin header <code>Authorization</code>.
+                </p>
+              </div>
+              <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-primary btn-sm rounded-pill px-3" onclick="probarApiMe()">
+                  <i class="bi bi-person-badge me-1"></i> Probar /api/me
+                </button>
+                <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-3" onclick="probarSinToken()">
+                  <i class="bi bi-shield-x me-1"></i> Probar sin token
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="row g-3">
+          <div class="col-md-6">
+            <h6 class="fw-bold small text-muted text-uppercase mb-1">Respuesta GET /api/me</h6>
+            <pre id="meResponseOutput" class="bg-dark text-success p-3 rounded-3 font-mono small mb-0" style="min-height: 110px; max-height: 220px; overflow: auto;">Haz clic en "Probar /api/me" para consultar el backend.</pre>
+          </div>
+          <div class="col-md-6">
+            <h6 class="fw-bold small text-muted text-uppercase mb-1">Respuesta GET /api/pedidos sin token</h6>
+            <pre id="noTokenResponseOutput" class="bg-dark text-warning p-3 rounded-3 font-mono small mb-0" style="min-height: 110px; max-height: 220px; overflow: auto;">Haz clic en "Probar sin token" para demostrar rechazo HTTP 401.</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
   </main>
 
   <!-- ========================================================================= -->
@@ -661,10 +832,228 @@
   <!-- Bootstrap 5.3.3 JS Bundle -->
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
 
+  <!-- oidc-client-ts (OAuth 2.0 Authorization Code + PKCE) desde CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/oidc-client-ts@3.1.0/dist/browser/oidc-client-ts.min.js"></script>
+
   <!-- ========================================================================= -->
   <!-- LOGICA JAVASCRIPT FRONT-END                                               -->
   <!-- ========================================================================= -->
   <script>
+    // =======================================================================
+    // 0. ESTADO GLOBAL DE AUTENTICACIÓN OIDC Y apiFetch CENTRAL
+    // =======================================================================
+    let frontendConfig = {
+      authority: "",
+      clientId: "",
+      scope: "openid profile email",
+      redirectUri: window.location.origin + "/",
+      postLogoutRedirectUri: window.location.origin + "/",
+      logoutUrl: "",
+      apiBaseUrl: "",
+      securityEnabled: false
+    };
+    let userManager = null;
+    let currentUser = null;
+
+    function normalizarApiUrl(path) {
+      const base = (frontendConfig && frontendConfig.apiBaseUrl ? frontendConfig.apiBaseUrl : "").replace(/\/$/, "");
+      return base + path;
+    }
+
+    async function apiFetch(path, options = {}, authOptions = {}) {
+      const omitAuth = Boolean(authOptions && authOptions.omitAuth);
+      const url = normalizarApiUrl(path);
+      const headers = new Headers(options.headers || {});
+
+      if (!omitAuth && currentUser && currentUser.access_token && !headers.has("Authorization")) {
+        headers.set("Authorization", `Bearer ${currentUser.access_token}`);
+      }
+
+      const response = await fetch(url, { ...options, headers });
+
+      if (response.status === 401 && !omitAuth) {
+        mostrarAviso401();
+      }
+      return response;
+    }
+
+    function mostrarAviso401() {
+      const banner = document.getElementById("authExpiredBanner");
+      if (banner) banner.classList.remove("d-none");
+      mostrarToast(
+        "danger",
+        "Sesión expirada o no iniciada",
+        `El backend rechazó la solicitud (HTTP 401). <button type="button" class="btn btn-warning btn-xs btn-sm ms-1 py-0 px-2 rounded-pill" onclick="iniciarSesion()">Iniciar sesión</button>`
+      );
+    }
+
+    function ocultarBanner401() {
+      const banner = document.getElementById("authExpiredBanner");
+      if (banner) banner.classList.add("d-none");
+    }
+
+    async function inicializarAuth() {
+      try {
+        const res = await fetch("/api/config/frontend", { method: "GET" });
+        if (res.ok) {
+          frontendConfig = await res.json();
+        }
+      } catch (e) {
+        console.warn("No se pudo cargar /api/config/frontend; usando valores locales por defecto:", e);
+      }
+
+      const params = new URLSearchParams(window.location.search);
+      const esCallbackOidc = params.has("code") && params.has("state");
+
+      if (frontendConfig.securityEnabled && frontendConfig.authority && frontendConfig.clientId && window.oidc) {
+        userManager = new window.oidc.UserManager({
+          authority: frontendConfig.authority,
+          client_id: frontendConfig.clientId,
+          redirect_uri: frontendConfig.redirectUri || (window.location.origin + "/"),
+          post_logout_redirect_uri: frontendConfig.postLogoutRedirectUri || frontendConfig.redirectUri || (window.location.origin + "/"),
+          response_type: "code",
+          scope: frontendConfig.scope || "openid profile email",
+          automaticSilentRenew: false,
+          userStore: new window.oidc.WebStorageStateStore({ store: window.sessionStorage })
+        });
+
+        userManager.events.addUserLoaded(user => {
+          currentUser = user;
+          ocultarBanner401();
+          actualizarUIAuth();
+          cargarMisPedidos(false);
+        });
+        userManager.events.addUserUnloaded(() => {
+          currentUser = null;
+          actualizarUIAuth();
+        });
+
+        if (esCallbackOidc) {
+          try {
+            currentUser = await userManager.signinRedirectCallback();
+            ocultarBanner401();
+            mostrarToast("success", "Sesión iniciada", "Token OAuth 2.0 / OIDC obtenido correctamente.");
+          } catch (err) {
+            console.error("Error procesando callback OIDC:", err);
+            mostrarToast("danger", "Error en callback OIDC", err.message || "No se pudo completar el inicio de sesión.");
+          } finally {
+            window.history.replaceState({}, document.title, window.location.pathname);
+          }
+        } else {
+          try {
+            currentUser = await userManager.getUser();
+            if (currentUser && currentUser.expired) {
+              currentUser = null;
+            }
+          } catch (err) {
+            console.warn("No se pudo recuperar la sesión previa:", err);
+          }
+        }
+      }
+
+      actualizarUIAuth();
+    }
+
+    async function iniciarSesion() {
+      if (!userManager) {
+        mostrarToast(
+          "info",
+          "OIDC no configurado",
+          frontendConfig.securityEnabled
+            ? "Falta configurar authority o clientId en /api/config/frontend."
+            : "La seguridad JWT está desactivada (SECURITY_ENABLED=false)."
+        );
+        return;
+      }
+      await userManager.signinRedirect();
+    }
+
+    async function cerrarSesion() {
+      if (!userManager) return;
+      if (frontendConfig && frontendConfig.logoutUrl) {
+        const clientId = encodeURIComponent(frontendConfig.clientId || "");
+        const logoutUri = encodeURIComponent(
+          frontendConfig.postLogoutRedirectUri || frontendConfig.redirectUri || (window.location.origin + "/")
+        );
+        await userManager.removeUser();
+        currentUser = null;
+        actualizarUIAuth();
+        const sep = frontendConfig.logoutUrl.includes("?") ? "&" : "?";
+        window.location.href = `${frontendConfig.logoutUrl}${sep}client_id=${clientId}&logout_uri=${logoutUri}`;
+      } else {
+        await userManager.signoutRedirect();
+      }
+    }
+
+    function decodificarJwtClaims(token) {
+      if (!token || typeof token !== "string" || token.split(".").length < 2) return null;
+      try {
+        const base64Url = token.split(".")[1];
+        const base64 = base64Url.replace(/-/g, "+").replace(/_/g, "/");
+        const padded = base64.padEnd(base64.length + (4 - (base64.length % 4)) % 4, "=");
+        const jsonPayload = decodeURIComponent(
+          atob(padded).split("").map(c => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2)).join("")
+        );
+        return JSON.parse(jsonPayload);
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function actualizarUIAuth() {
+      const modeBadge = document.getElementById("authModeBadge");
+      const btnLogin = document.getElementById("btnIniciarSesion");
+      const userContainer = document.getElementById("authUserContainer");
+      const userDisplay = document.getElementById("authUserDisplay");
+      const jwtEstadoBadge = document.getElementById("jwtEstadoBadge");
+
+      const haySesion = Boolean(currentUser && currentUser.access_token && !currentUser.expired);
+
+      if (!frontendConfig.securityEnabled) {
+        modeBadge?.classList.remove("d-none");
+        btnLogin?.classList.add("d-none");
+        userContainer?.classList.add("d-none");
+        if (jwtEstadoBadge) {
+          jwtEstadoBadge.className = "badge bg-info text-dark";
+          jwtEstadoBadge.textContent = "Seguridad desactivada (local)";
+        }
+      } else if (haySesion) {
+        modeBadge?.classList.add("d-none");
+        btnLogin?.classList.add("d-none");
+        userContainer?.classList.remove("d-none");
+        const profile = currentUser.profile || {};
+        const claims = decodificarJwtClaims(currentUser.access_token) || {};
+        const nombre = profile.email || profile.preferred_username || claims.email || claims.username || claims.sub || "Sesión activa";
+        if (userDisplay) userDisplay.textContent = nombre;
+        if (jwtEstadoBadge) {
+          jwtEstadoBadge.className = "badge bg-success";
+          jwtEstadoBadge.textContent = "JWT Activo";
+        }
+      } else {
+        modeBadge?.classList.add("d-none");
+        btnLogin?.classList.remove("d-none");
+        userContainer?.classList.add("d-none");
+        if (jwtEstadoBadge) {
+          jwtEstadoBadge.className = "badge bg-warning text-dark";
+          jwtEstadoBadge.textContent = "Sin sesión (401 esperado)";
+        }
+      }
+
+      // Actualizar panel de claims decodificados
+      const claims = haySesion ? (decodificarJwtClaims(currentUser.access_token) || {}) : {};
+      const profile = haySesion ? (currentUser.profile || {}) : {};
+      const setTxt = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = val || "-";
+      };
+      setTxt("jwtClaimSub", claims.sub || profile.sub);
+      setTxt("jwtClaimEmail", claims.email || profile.email || claims.username || profile.preferred_username);
+      setTxt("jwtClaimIss", claims.iss);
+      const audVal = Array.isArray(claims.aud) ? claims.aud.join(", ") : (claims.aud || claims.client_id);
+      setTxt("jwtClaimAud", audVal ? (claims.client_id && claims.aud ? `${audVal} (client_id: ${claims.client_id})` : audVal) : claims.client_id);
+      setTxt("jwtClaimExp", claims.exp ? new Date(claims.exp * 1000).toLocaleString("es-CL") : "-");
+    }
+
     // =======================================================================
     // 1. CATÁLOGO DE PRODUCTOS
     // =======================================================================
@@ -735,12 +1124,15 @@
     // =======================================================================
     // 2. INICIALIZACIÓN AL CARGAR LA PÁGINA
     // =======================================================================
-    document.addEventListener("DOMContentLoaded", () => {
+    document.addEventListener("DOMContentLoaded", async () => {
       renderizarCatalogo(PRODUCTOS);
       cargarHistorialLocal();
       actualizarDashboard();
       modalDetalleInstance = new bootstrap.Modal(document.getElementById("modalDetallePedido"));
+
+      await inicializarAuth();
       verificarConexion();
+      cargarMisPedidos(true);
 
       // Chequeo periódico de conexión cada 30 segundos
       setInterval(verificarConexion, 30000);
@@ -871,8 +1263,8 @@
       `;
 
       try {
-        // Petición HTTP POST a /api/pedidos
-        const response = await fetch("/api/pedidos", {
+        // Petición HTTP POST a /api/pedidos usando apiFetch (adjunta JWT si hay sesión)
+        const response = await apiFetch("/api/pedidos", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -906,6 +1298,7 @@
 
           guardarPedido(pedidoRegistrado);
           actualizarDashboard();
+          cargarMisPedidos();
 
           // Notificación visual de éxito con Toast de Bootstrap
           mostrarToast(
@@ -940,7 +1333,7 @@
         mostrarToast(
           "danger",
           "Fallo de Red / Conexión",
-          `No se pudo establecer conexión con el backend Spring Boot en <code>http://localhost:8080/api/pedidos</code>. Verifica que la aplicación Java esté ejecutándose.`
+          `No se pudo establecer conexión con el backend Spring Boot en <code>${normalizarApiUrl("/api/pedidos")}</code>. Verifica que la aplicación Java esté ejecutándose.`
         );
         marcarEstadoConexion(false, "Error de enlace con Backend (:8080)");
       } finally {
@@ -1086,6 +1479,205 @@
     }
 
     // =======================================================================
+    // 5B. MIS PEDIDOS (BASE DE DATOS RELACIONAL) Y PRUEBAS JWT
+    // =======================================================================
+    function escapeHtml(value) {
+      if (value === null || value === undefined) return "";
+      return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function badgeEstadoPedido(estado) {
+      const est = String(estado || "CREADO").toUpperCase();
+      if (est === "ENTREGADO") return `<span class="badge bg-success">${escapeHtml(est)}</span>`;
+      if (est === "CANCELADO") return `<span class="badge bg-danger">${escapeHtml(est)}</span>`;
+      if (est === "EN_PREPARACION" || est === "ACEPTADO") return `<span class="badge bg-info text-dark">${escapeHtml(est)}</span>`;
+      return `<span class="badge bg-primary">${escapeHtml(est)}</span>`;
+    }
+
+    function extraerPedidoIdNumerico(idPedido) {
+      const match = String(idPedido || "").match(/(\d+)$/);
+      return match ? match[1] : null;
+    }
+
+    async function cargarMisPedidos(silencioso = false) {
+      const tbody = document.getElementById("tbodyMisPedidos");
+      if (!tbody) return;
+
+      if (silencioso && frontendConfig.securityEnabled && (!currentUser || !currentUser.access_token)) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="8" class="text-center py-4 text-muted">
+              <i class="bi bi-lock-fill me-1 text-warning"></i>
+              Inicia sesión con tu cuenta OIDC para consultar <code>GET /api/pedidos</code>.
+              <button type="button" class="btn btn-warning btn-sm rounded-pill px-3 ms-2" onclick="iniciarSesion()">Iniciar sesión</button>
+            </td>
+          </tr>`;
+        return;
+      }
+
+      const verTodos = document.getElementById("chkVerTodosPedidos")?.checked || false;
+      const path = verTodos ? "/api/pedidos?todos=true" : "/api/pedidos";
+
+      try {
+        const res = await apiFetch(path, { method: "GET" });
+        if (!res.ok) {
+          let errMsg = `HTTP ${res.status}`;
+          try {
+            const errJson = await res.json();
+            errMsg = errJson.message || errJson.mensaje || errMsg;
+          } catch (_) {}
+          tbody.innerHTML = `
+            <tr>
+              <td colspan="8" class="text-center py-4 text-danger">
+                <i class="bi bi-shield-exclamation me-1"></i> No se pudieron cargar los pedidos: ${escapeHtml(errMsg)}
+              </td>
+            </tr>`;
+          return;
+        }
+
+        const pedidos = await res.json();
+        if (!Array.isArray(pedidos) || pedidos.length === 0) {
+          tbody.innerHTML = `
+            <tr>
+              <td colspan="8" class="text-center py-4 text-muted">
+                <i class="bi bi-inbox me-1"></i> No hay pedidos registrados en la base de datos.
+              </td>
+            </tr>`;
+          return;
+        }
+
+        tbody.innerHTML = "";
+        pedidos.forEach(p => {
+          const tr = document.createElement("tr");
+          const idPed = escapeHtml(p.idPedido);
+          const idPedJs = String(p.idPedido || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+          const fechaTxt = p.fechaCreacion ? new Date(p.fechaCreacion).toLocaleString("es-CL") : "-";
+          tr.innerHTML = `
+            <td class="ps-3 font-mono fw-bold text-primary">${idPed}</td>
+            <td>
+              <div class="fw-semibold text-dark">${escapeHtml(p.nombreProducto)}</div>
+              <span class="badge bg-light text-secondary border font-mono" style="font-size: 0.7rem;">${escapeHtml(p.productoId || "-")}</span>
+            </td>
+            <td class="text-center font-mono fw-bold">${escapeHtml(p.cantidad)}</td>
+            <td class="text-end font-mono fw-bold">$${Number(p.total || 0).toLocaleString("es-CL")}</td>
+            <td class="text-center">${badgeEstadoPedido(p.estado)}</td>
+            <td class="small font-mono text-muted">${escapeHtml(p.usuario)}</td>
+            <td class="text-center small text-muted font-mono">${escapeHtml(fechaTxt)}</td>
+            <td class="text-center pe-3">
+              <div class="btn-group btn-group-sm" role="group">
+                <button type="button" class="btn btn-outline-success" title="Marcar entregado" onclick="entregarPedidoBd('${idPedJs}')">
+                  <i class="bi bi-check2-circle"></i>
+                </button>
+                <button type="button" class="btn btn-outline-warning" title="Cancelar pedido" onclick="cancelarPedidoBd('${idPedJs}')">
+                  <i class="bi bi-x-circle"></i>
+                </button>
+                <button type="button" class="btn btn-outline-danger" title="Eliminar pedido" onclick="eliminarPedidoBd('${idPedJs}')">
+                  <i class="bi bi-trash"></i>
+                </button>
+              </div>
+            </td>
+          `;
+          tbody.appendChild(tr);
+        });
+      } catch (err) {
+        console.error("Error cargando /api/pedidos:", err);
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="8" class="text-center py-4 text-danger">
+              Error de conexión al consultar <code>/api/pedidos</code>.
+            </td>
+          </tr>`;
+      }
+    }
+
+    async function entregarPedidoBd(idPedido) {
+      const numericId = extraerPedidoIdNumerico(idPedido);
+      const res = numericId
+        ? await apiFetch(`/api/pedidos/${numericId}/entregar`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ origen: "FRONTEND_MIS_PEDIDOS" })
+          })
+        : await apiFetch(`/api/pedidos/${encodeURIComponent(idPedido)}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ estado: "ENTREGADO" })
+          });
+
+      if (res.ok) {
+        mostrarToast("success", "Pedido entregado", `Pedido <strong>${escapeHtml(idPedido)}</strong> actualizado a ENTREGADO.`);
+        cargarMisPedidos();
+      } else {
+        mostrarToast("danger", `Error HTTP ${res.status}`, `No se pudo entregar ${escapeHtml(idPedido)}.`);
+      }
+    }
+
+    async function cancelarPedidoBd(idPedido) {
+      const numericId = extraerPedidoIdNumerico(idPedido);
+      const res = numericId
+        ? await apiFetch(`/api/pedidos/${numericId}/cancelar?motivo=${encodeURIComponent("Cancelado desde frontend")}`, {
+            method: "POST"
+          })
+        : await apiFetch(`/api/pedidos/${encodeURIComponent(idPedido)}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ estado: "CANCELADO" })
+          });
+
+      if (res.ok) {
+        mostrarToast("info", "Pedido cancelado", `Pedido <strong>${escapeHtml(idPedido)}</strong> actualizado a CANCELADO.`);
+        cargarMisPedidos();
+      } else {
+        mostrarToast("danger", `Error HTTP ${res.status}`, `No se pudo cancelar ${escapeHtml(idPedido)}.`);
+      }
+    }
+
+    async function eliminarPedidoBd(idPedido) {
+      const res = await apiFetch(`/api/pedidos/${encodeURIComponent(idPedido)}`, { method: "DELETE" });
+      if (res.ok) {
+        mostrarToast("success", "Pedido eliminado", `Pedido <strong>${escapeHtml(idPedido)}</strong> eliminado de la base de datos.`);
+        cargarMisPedidos();
+      } else {
+        mostrarToast("danger", `Error HTTP ${res.status}`, `No se pudo eliminar ${escapeHtml(idPedido)}.`);
+      }
+    }
+
+    async function probarApiMe() {
+      const out = document.getElementById("meResponseOutput");
+      if (!out) return;
+      out.textContent = "Consultando GET /api/me...";
+      try {
+        const res = await apiFetch("/api/me", { method: "GET" });
+        const text = await res.text();
+        let formatted = text;
+        try { formatted = JSON.stringify(JSON.parse(text), null, 2); } catch (_) {}
+        out.textContent = `HTTP ${res.status} ${res.statusText}\n${formatted}`;
+      } catch (err) {
+        out.textContent = `Error de red: ${err.message}`;
+      }
+    }
+
+    async function probarSinToken() {
+      const out = document.getElementById("noTokenResponseOutput");
+      if (!out) return;
+      out.textContent = "Consultando GET /api/pedidos sin header Authorization...";
+      try {
+        const res = await apiFetch("/api/pedidos", { method: "GET" }, { omitAuth: true });
+        const text = await res.text();
+        let formatted = text;
+        try { formatted = JSON.stringify(JSON.parse(text), null, 2); } catch (_) {}
+        out.textContent = `HTTP ${res.status} ${res.statusText}\n${formatted}`;
+      } catch (err) {
+        out.textContent = `Error de red: ${err.message}`;
+      }
+    }
+
+    // =======================================================================
     // 6. VERIFICACIÓN DE ESTADO Y ENLACE (SPRING BOOT / RABBITMQ)
     // =======================================================================
     async function verificarConexion() {
@@ -1093,13 +1685,12 @@
       const statusText = document.getElementById("statusText");
 
       try {
-        // Intenta consultar endpoint de estado
-        const res = await fetch("/api/status", { method: "GET" });
+        // Intenta consultar endpoint de estado usando apiFetch
+        const res = await apiFetch("/api/status", { method: "GET" });
         if (res.ok) {
           const data = await res.json();
           marcarEstadoConexion(true, `Conectado al Backend & Clúster RabbitMQ (${data.broker || "2 Nodos"})`);
         } else {
-          // Si el endpoint /api/status no estuviese disponible, prueba /api/pedidos
           marcarEstadoConexion(true, "Conectado al Backend Spring Boot (:8080)");
         }
       } catch (err) {
