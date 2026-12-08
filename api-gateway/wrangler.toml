@@ -1,0 +1,10 @@
+name = "pedidos360-gateway"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+TENANT_ID = "<tenant-id-de-entra-id>"
+AUDIENCE = "<client-id-de-la-app>"
+PEDIDOS_BACKEND_URL = "https://<tunel-pedidos-service>"
+ADMIN_BACKEND_URL = "https://<tunel-rabbit-admin-service>"
+ALLOWED_ORIGINS = "https://<url-del-frontend>,http://localhost:8080"
