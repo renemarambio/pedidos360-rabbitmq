@@ -1,5 +1,6 @@
 package cl.duoc.dsy1107.pedidos360.pedidos.api;
 
+import cl.duoc.dsy1107.pedidos360.pedidos.service.PedidoNoEncontradoException;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,6 +27,8 @@ public class ManejadorErroresApi {
         Map<String, String> campos = new LinkedHashMap<>();
         e.getBindingResult().getFieldErrors()
                 .forEach(error -> campos.putIfAbsent(error.getField(), error.getDefaultMessage()));
+        e.getBindingResult().getGlobalErrors()
+                .forEach(global -> campos.putIfAbsent(global.getObjectName(), global.getDefaultMessage()));
         return error(HttpStatus.BAD_REQUEST, "Datos del pedido inválidos", campos);
     }
 
@@ -44,6 +47,11 @@ public class ManejadorErroresApi {
         return error(HttpStatus.BAD_REQUEST, "El cuerpo no es un JSON válido", Map.of());
     }
 
+    @ExceptionHandler(PedidoNoEncontradoException.class)
+    public ResponseEntity<Map<String, Object>> pedidoNoEncontrado(PedidoNoEncontradoException e) {
+        return error(HttpStatus.NOT_FOUND, e.getMessage(), Map.of());
+    }
+
     @ExceptionHandler(AmqpException.class)
     public ResponseEntity<Map<String, Object>> brokerNoDisponible(AmqpException e) {
         log.error("No se pudo publicar en RabbitMQ: {}", e.getMessage());
@@ -54,6 +62,7 @@ public class ManejadorErroresApi {
         Map<String, Object> cuerpo = new LinkedHashMap<>();
         cuerpo.put("timestamp", LocalDateTime.now().toString());
         cuerpo.put("status", status.value());
+        cuerpo.put("error", status.getReasonPhrase());
         cuerpo.put("mensaje", mensaje);
         if (!campos.isEmpty()) {
             cuerpo.put("errores", campos);
