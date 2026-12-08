@@ -4,7 +4,7 @@ target/
 *.jar
 
 # Maven Wrapper (Maven descargado localmente)
-.mvn/wrapper/dists/
+**/.mvn/wrapper/dists/
 
 # IDEs
 .idea/
