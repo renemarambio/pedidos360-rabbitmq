@@ -354,3 +354,86 @@ Resultado de ejecución:
 | **E6-07** | Gestión de Kafka | [KafkaAdminController.java](file:///c:/Users/ithan/Downloads/p360-final/pedidos-service/src/main/java/cl/duoc/dsy1107/pedidos360/pedidos/api/KafkaAdminController.java) (crear/borrar tópicos, cambiar retención), `bash scripts/kafka-admin.sh crear-topico-prueba` / `retention` |
 | **E6-08** | Métricas offsets, lag y distribución | `bash scripts/kafka-admin.sh lag` y `lag-demo`, `GET /api/kafka/admin/groups/{id}/lag`, `bash scripts/demo.sh ep5-carga`, `GET /api/kafka/metricas` |
 | **E6-09** | Casos de uso y decisiones de operación | Sección 10 "Casos de uso y decisiones de diseño" del [README.md](file:///c:/Users/ithan/Downloads/p360-final/README.md) |
+
+---
+
+## 12. Seguridad (IDaaS + JWT) y base de datos cloud
+
+Para la evaluación final (EFT), ambos microservicios (`pedidos-service` y `rabbit-admin-service`) incorporan validación de tokens **OAuth 2.0 / OpenID Connect (JWT)** mediante `spring-boot-starter-oauth2-resource-server` y `pedidos-service` agrega persistencia relacional con **Spring Data JPA** (PostgreSQL en la nube o H2 en memoria en local), todo controlado por variables de entorno independientes del proveedor cloud (AWS Cognito, Microsoft Entra ID o Auth0).
+
+### 12.1. Diagrama de flujo
+
+```text
++------------------+       1. Login PKCE       +-----------------------------+
+|  Frontend SPA    | ------------------------> | IDaaS (Cognito / Entra ID / |
+|  (oidc-client-ts)| <------------------------ | Auth0)                      |
++------------------+   2. Access/ID Token JWT  +-----------------------------+
+        |
+        | 3. Request /api/** con header:
+        |    Authorization: Bearer <JWT>
+        v
++------------------+   4. Proxy / Políticas    +-----------------------------+
+|   API Manager    | ------------------------> | Backend Spring Boot         |
+|  (API_BASE_URL)  |                           | (pedidos / rabbit-admin)    |
++------------------+                           | - Valida firma (JWKS), exp, |
+                                               |   iss y aud/client_id       |
+                                               | - Rechaza con 401/403 JSON  |
+                                               +--------------+--------------+
+                                                              |
+                                                              | 5. JPA / JDBC
+                                                              v
+                                               +-----------------------------+
+                                               | Base de datos cloud         |
+                                               | (PostgreSQL RDS / Azure /   |
+                                               |  H2 local por defecto)      |
+                                               +-----------------------------+
+```
+
+**Flujo resumido:** `Frontend → IDaaS login → JWT → API Manager → backend valida JWT → BD cloud`
+
+### 12.2. Variables de entorno
+
+| Variable | Servicio(s) | Valor por defecto | Descripción |
+|---|---|---|---|
+| `SECURITY_ENABLED` | Ambos | `false` | `true` exige JWT válido en `/api/**` (excepto `/api/status`, `/api/config/frontend` y `/actuator/health`); `false` permite todo para la demo local. |
+| `OIDC_ISSUER_URI` | Ambos | *(vacío)* | URL del emisor OIDC. **Obligatoria** cuando `SECURITY_ENABLED=true` (ej. `https://cognito-idp.<region>.amazonaws.com/<userPoolId>` o `https://login.microsoftonline.com/<tenantId>/v2.0`). |
+| `OIDC_AUDIENCE` | Ambos | *(vacío)* | Audiencia esperada; acepta el token si el claim `aud` la contiene o si `client_id` coincide (AWS Cognito). |
+| `OIDC_AUTHORITY` | `pedidos-service` | `OIDC_ISSUER_URI` | Authority que recibe `oidc-client-ts` vía `GET /api/config/frontend`. |
+| `OIDC_CLIENT_ID` | `pedidos-service` | *(vacío)* | Client ID público SPA (Authorization Code + PKCE). |
+| `OIDC_SCOPE` | `pedidos-service` | `openid profile email` | Scopes OIDC solicitados por el frontend. |
+| `OIDC_REDIRECT_URI` | `pedidos-service` | Origen actual | URI de retorno tras el login OIDC. |
+| `OIDC_POST_LOGOUT_REDIRECT_URI` | `pedidos-service` | `OIDC_REDIRECT_URI` | URI de retorno tras cerrar sesión. |
+| `OIDC_LOGOUT_URL` | `pedidos-service` | *(vacío)* | Endpoint de logout externo (ej. Hosted UI `/logout` de AWS Cognito). |
+| `API_BASE_URL` | `pedidos-service` | *(vacío = mismo origen)* | Prefijo de URL del API Manager usado por `apiFetch` en el frontend. |
+| `CORS_ALLOWED_ORIGINS` | Ambos | `*` | Orígenes permitidos separados por coma para peticiones cross-origin. |
+| `DB_URL` | `pedidos-service` | `jdbc:h2:mem:pedidos360;DB_CLOSE_DELAY=-1` | URL JDBC hacia PostgreSQL en la nube (si no se define, usa H2 en memoria). |
+| `DB_USERNAME` | `pedidos-service` | `sa` | Usuario de base de datos. |
+| `DB_PASSWORD` | `pedidos-service` | *(vacío)* | Contraseña de base de datos. |
+| `DB_DDL_AUTO` | `pedidos-service` | `update` | Estrategia de esquema Hibernate (`validate`, `update`, etc.). |
+
+### 12.3. Pruebas `curl` (401 sin token y 200 con token)
+
+Con `SECURITY_ENABLED=true`:
+
+```bash
+# 1. Endpoints públicos (responden 200 sin token)
+curl -i http://localhost:8080/api/status
+curl -i http://localhost:8080/api/config/frontend
+curl -i http://localhost:8080/actuator/health
+
+# 2. Petición protegida SIN token -> 401 Unauthorized en JSON
+curl -i http://localhost:8080/api/pedidos
+# HTTP/1.1 401
+# {"status":401,"error":"Unauthorized","message":"Token ausente o inválido"}
+
+# 3. Petición protegida CON JWT válido -> 200 OK
+TOKEN="eyJ..."
+curl -i -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/me
+curl -i -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/pedidos
+curl -i -H "Authorization: Bearer $TOKEN" "http://localhost:8080/api/pedidos?todos=true"
+
+# 4. Verificar también rabbit-admin-service (8081)
+curl -i http://localhost:8081/api/admin/queues          # 401 sin token
+curl -i -H "Authorization: Bearer $TOKEN" http://localhost:8081/api/admin/queues  # 200 con token
+```
+
