@@ -1,5 +1,6 @@
 package cl.duoc.dsy1107.pedidos360.pedidos;
 
+import cl.duoc.dsy1107.pedidos360.config.SecurityConfig;
 import cl.duoc.dsy1107.pedidos360.mensajeria.evento.PedidoEvento;
 import cl.duoc.dsy1107.pedidos360.pedidos.api.PedidoController;
 import cl.duoc.dsy1107.pedidos360.pedidos.service.PedidoService;
@@ -7,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -25,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Pruebas de la API de pedidos y sus validaciones (sin RabbitMQ). */
 @WebMvcTest(PedidoController.class)
+@Import(SecurityConfig.class)
 class PedidoControllerTest {
 
     @Autowired

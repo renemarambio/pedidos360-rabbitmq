@@ -4,6 +4,7 @@ import cl.duoc.dsy1107.rabbitadmin.api.BindingController;
 import cl.duoc.dsy1107.rabbitadmin.api.ExchangeController;
 import cl.duoc.dsy1107.rabbitadmin.api.PoliticaController;
 import cl.duoc.dsy1107.rabbitadmin.api.QueueController;
+import cl.duoc.dsy1107.rabbitadmin.config.SecurityConfig;
 import cl.duoc.dsy1107.rabbitadmin.dto.ColaInfo;
 import cl.duoc.dsy1107.rabbitadmin.exception.ConflictoException;
 import cl.duoc.dsy1107.rabbitadmin.exception.OperacionNoPermitidaException;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -37,6 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * El servicio se simula, por lo que no se necesita RabbitMQ.
  */
 @WebMvcTest({QueueController.class, ExchangeController.class, BindingController.class, PoliticaController.class})
+@Import(SecurityConfig.class)
 class AdminApiValidacionTest {
 
     @Autowired
