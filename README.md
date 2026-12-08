@@ -437,3 +437,55 @@ curl -i http://localhost:8081/api/admin/queues          # 401 sin token
 curl -i -H "Authorization: Bearer $TOKEN" http://localhost:8081/api/admin/queues  # 200 con token
 ```
 
+---
+
+## 13. Despliegue cloud (EFT)
+
+Para la evaluación final (EFT), la plataforma se integra con identidad administrada (**Microsoft Entra ID**), un API Manager en el borde (**Cloudflare Workers**), exposición segura del backend Docker mediante **Cloudflare Tunnel** y persistencia en **PostgreSQL en Neon (`sa-east-1`)**.
+
+### 13.1. Arquitectura final
+
+```text
+Frontend (SPA + oidc-client-ts)
+   │
+   ├── 1. Login OAuth2 / OIDC + PKCE ──> Microsoft Entra ID (IDaaS)
+   │                                         │
+   │<── 2. JWT firmado (RS256) ──────────────┘
+   │
+   └── 3. Requests /api/** (Authorization: Bearer <JWT>)
+          │
+          v
+   API Manager — Cloudflare Workers
+   (https://pedidos360-gateway.renemarambiog.workers.dev)
+   • Valida JWT (RS256 con JWKS, iss, aud, exp)
+   • Aplica CORS y enruta /api/admin/* y /api/*
+          │
+          v (Cloudflare Tunnel HTTPS)
+   Backend Spring Boot (Docker Compose)
+   • pedidos-service (:8080)
+   • rabbit-admin-service (:8081)
+          │
+          ├──> PostgreSQL en Neon (región sa-east-1, TLS/SSL)
+          ├──> RabbitMQ (clúster 2 nodos en Docker: rabbit1 + rabbit2)
+          └──> Apache Kafka (3 ZooKeeper + 3 brokers en Docker, RF=3)
+```
+
+**Flujo resumido:**
+`Frontend -> Microsoft Entra ID (IDaaS, OAuth2/OIDC + PKCE) -> JWT -> API Manager (Cloudflare Workers: pedidos360-gateway.renemarambiog.workers.dev) -> backend Spring Boot (Docker, expuesto con Cloudflare Tunnel) -> PostgreSQL en Neon (sa-east-1) + RabbitMQ (clúster 2 nodos) + Kafka (3 ZK + 3 brokers)`
+
+### 13.2. Tabla de componentes
+
+| Componente | Dónde corre | Tecnología / Servicio | Rol en el despliegue |
+|---|---|---|---|
+| **Frontend SPA** | Navegador (servido por `pedidos-service` o hosting estático) | HTML/JS + `oidc-client-ts` | Inicia sesión con OAuth2/OIDC + PKCE y envía el JWT vía `apiFetch` al API Manager. |
+| **IDaaS** | Nube Microsoft (Azure) | Microsoft Entra ID | Emite tokens JWT (`RS256`) y publica claves JWKS para verificación de firma. |
+| **API Manager / Gateway** | Cloudflare Workers (Edge) | `pedidos360-gateway` ([api-gateway/](api-gateway/README.md)) | Punto de entrada público (`pedidos360-gateway.renemarambiog.workers.dev`), valida JWT, gestiona CORS y enruta hacia los backends. |
+| **Exposición segura** | Cloudflare Edge ↔ Host Docker | Cloudflare Tunnel (`cloudflared`) | Expone por HTTPS los puertos locales `8080` y `8081` hacia el Worker sin abrir puertos públicos en el router/firewall. |
+| **Backend de negocio** | Contenedor Docker (`pedidos360-pedidos`) | Spring Boot 3.3.5 (`pedidos-service`, `:8080`) | Valida JWT como Resource Server, persiste pedidos vía JPA y produce/consume eventos en Kafka y RabbitMQ. |
+| **Backend de administración** | Contenedor Docker (`pedidos360-rabbit-admin`) | Spring Boot 3.3 (`rabbit-admin-service`, `:8081`) | API REST protegida con JWT para consultar y administrar colas/exchanges de RabbitMQ. |
+| **Base de datos relacional** | Nube Neon (`sa-east-1`) | PostgreSQL serverless (Neon) | Persistencia durable de pedidos en la nube mediante `DB_URL` / JDBC con SSL. |
+| **Mensajería AMQP** | Contenedores Docker (`pedidos360-rabbit1`, `pedidos360-rabbit2`) | RabbitMQ 3.13 (clúster 2 nodos) | Procesamiento asíncrono de notificaciones, cocina, documentos y colas DLQ. |
+| **Streaming de eventos** | Contenedores Docker (`pedidos360-zk1..3`, `pedidos360-kafka1..3`) | Apache Kafka (3 ZooKeeper + 3 brokers) | Streaming de eventos `orders.events`, auditoría `audit.timeline` y DLT con replicación `RF=3`. |
+
+> El código fuente, configuración de ejemplo (`wrangler.toml`) y guía de despliegue del API Manager se encuentran en [api-gateway/README.md](api-gateway/README.md). Las credenciales reales y el archivo `.env` se mantienen fuera del repositorio (`.gitignore`).
+
